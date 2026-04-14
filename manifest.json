@@ -1,0 +1,22 @@
+{
+  "name": "SPECTRA v3 \u2014 Forensic Audio Editor",
+  "short_name": "SPECTRA v3",
+  "description": "Forensic audio enhancement with scrub dial, magnascope, and diagnostic meters",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#050810",
+  "theme_color": "#050810",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "icon.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icon.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

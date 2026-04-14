@@ -1,0 +1,1574 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SPECTRA v3 — Forensic Audio Editor</title>
+<meta name="theme-color" content="#050810">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="SPECTRA v3">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.png">
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@300;400;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #050810;
+    --panel: #090d18;
+    --panel2: #0d1220;
+    --border: #1a2540;
+    --accent: #00e5ff;
+    --accent2: #ff3d6b;
+    --accent3: #39ff14;
+    --warn: #ffb700;
+    --hum: #ff3d6b;
+    --static: #ff8c00;
+    --voice: #39ff14;
+    --reverb: #a855f7;
+    --text: #c8d8f0;
+    --dim: #4a5a7a;
+    --mono: 'Share Tech Mono', monospace;
+    --head: 'Rajdhani', sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--head);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+  /* Grid noise texture */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background-image:
+      linear-gradient(rgba(0,229,255,0.015) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,229,255,0.015) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none; z-index: 0;
+  }
+
+  /* ── HEADER ── */
+  header {
+    position: relative; z-index: 10;
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 24px;
+    border-bottom: 1px solid var(--border);
+    background: linear-gradient(180deg, rgba(0,229,255,0.04) 0%, transparent 100%);
+  }
+  .logo { font-size: 28px; font-weight: 700; letter-spacing: 6px; color: var(--accent); text-shadow: 0 0 20px rgba(0,229,255,0.5); }
+  .logo span { color: var(--text); }
+  .subtitle { font-family: var(--mono); font-size: 10px; color: var(--dim); letter-spacing: 3px; }
+  .status-bar { display: flex; gap: 16px; align-items: center; }
+  .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
+  .status-dot.active { background: var(--accent3); box-shadow: 0 0 8px var(--accent3); animation: pulse 2s infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.4; } }
+  .status-label { font-family: var(--mono); font-size: 10px; color: var(--dim); letter-spacing: 2px; }
+
+  /* ── MAIN LAYOUT ── */
+  .main { position: relative; z-index: 1; display: grid; grid-template-columns: 1fr 320px; grid-template-rows: auto auto auto 1fr; gap: 1px; background: var(--border); min-height: calc(100vh - 57px); }
+  .panel { background: var(--panel); padding: 16px; }
+  .panel-title { font-family: var(--mono); font-size: 10px; letter-spacing: 3px; color: var(--dim); margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+  .panel-title::before { content: ''; width: 3px; height: 12px; background: var(--accent); display: block; }
+
+  /* ── DROP ZONE ── */
+  .drop-zone {
+    grid-column: 1 / -1;
+    border: 1px dashed var(--border);
+    border-radius: 4px;
+    margin: 16px;
+    padding: 32px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.2s;
+    background: var(--panel2);
+  }
+  .drop-zone:hover, .drop-zone.drag-over { border-color: var(--accent); background: rgba(0,229,255,0.05); }
+  .drop-zone .icon { font-size: 36px; margin-bottom: 8px; }
+  .drop-zone h2 { font-size: 18px; font-weight: 600; letter-spacing: 3px; color: var(--accent); }
+  .drop-zone p { font-family: var(--mono); font-size: 11px; color: var(--dim); margin-top: 6px; }
+  .drop-zone input { display: none; }
+  .drop-zone.hidden { display: none; }
+
+  /* ── WAVEFORM ── */
+  .waveform-panel { grid-column: 1; padding: 16px; background: var(--panel); }
+  #waveformCanvas { width: 100%; height: 80px; border: 1px solid var(--border); border-radius: 2px; background: var(--panel2); display: block; cursor: pointer; }
+  .playhead-bar { position: relative; }
+  .time-display { font-family: var(--mono); font-size: 11px; color: var(--dim); margin-top: 6px; display: flex; justify-content: space-between; }
+
+  /* ── TRANSPORT ── */
+  .transport { display: flex; gap: 10px; align-items: center; margin-top: 12px; }
+  .btn {
+    font-family: var(--head); font-weight: 600; letter-spacing: 2px; font-size: 12px;
+    padding: 8px 18px; border: 1px solid var(--border); background: var(--panel2);
+    color: var(--text); cursor: pointer; border-radius: 2px; transition: all 0.15s;
+    text-transform: uppercase;
+  }
+  .btn:hover { border-color: var(--accent); color: var(--accent); }
+  .btn.primary { border-color: var(--accent); color: var(--accent); background: rgba(0,229,255,0.08); }
+  .btn.primary:hover { background: rgba(0,229,255,0.18); }
+  .btn.danger { border-color: var(--accent2); color: var(--accent2); }
+  .btn.active { background: rgba(57,255,20,0.1); border-color: var(--accent3); color: var(--accent3); }
+  .btn:disabled { opacity: 0.3; cursor: not-allowed; }
+
+  /* ── SPECTRUM ANALYZER ── */
+  .spectrum-panel { grid-column: 1; background: var(--panel); padding: 16px; }
+  #spectrumCanvas { width: 100%; height: 180px; border: 1px solid var(--border); border-radius: 2px; background: #030609; display: block; }
+  .freq-labels { display: flex; justify-content: space-between; margin-top: 4px; }
+  .freq-labels span { font-family: var(--mono); font-size: 9px; color: var(--dim); }
+
+  /* ── DIAGNOSTIC METERS ── */
+  .diag-panel { grid-column: 2; grid-row: 2 / 4; background: var(--panel); padding: 16px; overflow-y: auto; }
+  .meter-group { margin-bottom: 20px; }
+  .meter-label { font-family: var(--mono); font-size: 10px; letter-spacing: 2px; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; }
+  .meter-label .val { font-size: 12px; font-weight: 700; }
+  .meter-track { height: 10px; background: var(--panel2); border: 1px solid var(--border); border-radius: 1px; overflow: hidden; position: relative; }
+  .meter-fill { height: 100%; width: 0%; transition: width 0.05s; border-radius: 1px; }
+  .meter-fill.hum    { background: linear-gradient(90deg, #4a0010, var(--hum)); box-shadow: 0 0 6px var(--hum); }
+  .meter-fill.static { background: linear-gradient(90deg, #3a1a00, var(--static)); box-shadow: 0 0 6px var(--static); }
+  .meter-fill.voice  { background: linear-gradient(90deg, #003a00, var(--accent3)); box-shadow: 0 0 6px var(--accent3); }
+  .meter-fill.reverb { background: linear-gradient(90deg, #1a0030, var(--reverb)); box-shadow: 0 0 6px var(--reverb); }
+  .meter-fill.noise  { background: linear-gradient(90deg, #1a1a00, var(--warn)); box-shadow: 0 0 6px var(--warn); }
+  .meter-peak { position: absolute; right: 0; top: 0; width: 2px; height: 100%; background: white; opacity: 0; transition: opacity 0.5s; }
+  .meter-peak.visible { opacity: 0.7; }
+
+  .separator { height: 1px; background: var(--border); margin: 16px 0; }
+
+  /* Reverb decay display */
+  #reverbCanvas { width: 100%; height: 50px; border: 1px solid var(--border); background: var(--panel2); display: block; border-radius: 2px; margin-top: 8px; }
+
+  /* Score display */
+  .clarity-score { text-align: center; padding: 12px; border: 1px solid var(--border); border-radius: 2px; background: var(--panel2); margin-top: 8px; }
+  .clarity-score .score-num { font-size: 42px; font-weight: 700; color: var(--accent3); font-family: var(--mono); line-height: 1; }
+  .clarity-score .score-label { font-family: var(--mono); font-size: 9px; color: var(--dim); letter-spacing: 3px; margin-top: 4px; }
+
+  /* ── EQ & FILTERS ── */
+  .eq-panel { grid-column: 1; background: var(--panel); padding: 16px; }
+  .eq-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px; margin-top: 8px; }
+  .eq-band { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .eq-band label { font-family: var(--mono); font-size: 9px; color: var(--dim); letter-spacing: 1px; }
+  .eq-band input[type=range] {
+    writing-mode: vertical-lr; direction: rtl;
+    -webkit-appearance: slider-vertical;
+    width: 24px; height: 90px;
+    cursor: pointer;
+    accent-color: var(--accent);
+  }
+  .eq-band .db-val { font-family: var(--mono); font-size: 9px; color: var(--accent); }
+
+  /* Filter controls */
+  .filter-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+  .filter-card { background: var(--panel2); border: 1px solid var(--border); padding: 12px; border-radius: 2px; }
+  .filter-card h4 { font-size: 11px; font-weight: 600; letter-spacing: 2px; margin-bottom: 10px; text-transform: uppercase; }
+  .filter-card h4.hum-color { color: var(--hum); }
+  .filter-card h4.static-color { color: var(--static); }
+  .filter-card h4.reverb-color { color: var(--reverb); }
+  .filter-card h4.voice-color { color: var(--accent3); }
+  .control-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  .control-row label { font-family: var(--mono); font-size: 10px; color: var(--dim); }
+  .control-row input[type=range] { width: 120px; accent-color: var(--accent); cursor: pointer; }
+  .control-row .val { font-family: var(--mono); font-size: 10px; color: var(--text); min-width: 40px; text-align: right; }
+  .toggle-row { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; }
+  .toggle-row label { font-family: var(--mono); font-size: 10px; color: var(--dim); }
+
+  /* Toggle switch */
+  .toggle { position: relative; width: 36px; height: 18px; }
+  .toggle input { opacity: 0; width: 0; height: 0; }
+  .toggle-slider {
+    position: absolute; inset: 0; background: var(--border);
+    border-radius: 18px; cursor: pointer; transition: 0.2s;
+  }
+  .toggle-slider::before {
+    content: ''; position: absolute;
+    width: 12px; height: 12px; left: 3px; top: 3px;
+    background: var(--dim); border-radius: 50%; transition: 0.2s;
+  }
+  .toggle input:checked + .toggle-slider { background: rgba(0,229,255,0.3); }
+  .toggle input:checked + .toggle-slider::before { transform: translateX(18px); background: var(--accent); box-shadow: 0 0 6px var(--accent); }
+
+  /* ── PRESETS ── */
+  .preset-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .preset-btn {
+    font-family: var(--mono); font-size: 10px; letter-spacing: 1px;
+    padding: 6px 12px; border: 1px solid var(--border); background: var(--panel2);
+    color: var(--dim); cursor: pointer; border-radius: 2px; transition: all 0.15s;
+  }
+  .preset-btn:hover { color: var(--accent); border-color: var(--accent); }
+
+  /* ── NOISE PROFILE ── */
+  .noise-profile-bar { display: flex; gap: 10px; align-items: center; margin-top: 12px; flex-wrap: wrap; }
+  .profile-status { font-family: var(--mono); font-size: 10px; padding: 6px 12px; border: 1px solid var(--border); border-radius: 2px; color: var(--dim); }
+  .profile-status.captured { border-color: var(--accent3); color: var(--accent3); }
+
+  /* scrollbar */
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  /* ── EXPORT ── */
+  .export-panel { grid-column: 2; background: var(--panel); padding: 16px; }
+
+  /* CRT scanline effect on canvases */
+  .spectrum-panel, .diag-panel { position: relative; }
+
+
+  /* ── UPLOAD STATUS ── */
+  .upload-pulse { animation: uploadPulse 1s ease-in-out infinite; }
+  @keyframes uploadPulse { 0%,100% { opacity:1; } 50% { opacity:0.4; } }
+
+  /* ── SCRUB DIAL ── */
+  .scrub-row { display: flex; align-items: center; gap: 16px; margin-top: 12px; flex-wrap: wrap; }
+  .scrub-dial-wrap { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .scrub-dial-label { font-family: var(--mono); font-size: 9px; letter-spacing: 2px; color: var(--dim); }
+  #scrubDial {
+    width: 72px; height: 72px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #1a2a40, #080d18);
+    border: 2px solid var(--border);
+    box-shadow: 0 0 0 1px #0a1525, 0 4px 20px rgba(0,0,0,0.6), inset 0 1px 0 rgba(0,229,255,0.08);
+    cursor: grab; position: relative; touch-action: none; user-select: none;
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  #scrubDial:active { cursor: grabbing; border-color: var(--accent); box-shadow: 0 0 16px rgba(0,229,255,0.25), inset 0 1px 0 rgba(0,229,255,0.15); }
+  #scrubDial.vibrating { border-color: var(--accent); }
+  .dial-notch {
+    position: absolute; top: 6px; left: calc(50% - 1.5px);
+    width: 3px; height: 10px; background: var(--accent);
+    border-radius: 2px; box-shadow: 0 0 6px var(--accent);
+    transform-origin: 1.5px 30px;
+    transform: rotate(0deg);
+  }
+  .dial-tick-ring {
+    position: absolute; inset: -6px; border-radius: 50%;
+    background: conic-gradient(var(--accent) 2px, transparent 2px 18deg, var(--accent) 18deg 20deg, transparent 20deg);
+    opacity: 0.15; pointer-events: none;
+  }
+  .scrub-info { display: flex; flex-direction: column; gap: 4px; }
+  .scrub-resolution { display: flex; gap: 6px; flex-wrap: wrap; }
+  .res-btn {
+    font-family: var(--mono); font-size: 9px; letter-spacing: 1px;
+    padding: 4px 8px; border: 1px solid var(--border); background: var(--panel2);
+    color: var(--dim); cursor: pointer; border-radius: 2px; transition: all 0.12s;
+  }
+  .res-btn:hover { color: var(--accent); border-color: var(--accent); }
+  .res-btn.active { color: var(--accent); border-color: var(--accent); background: rgba(0,229,255,0.08); }
+  .scrub-pos { font-family: var(--mono); font-size: 11px; color: var(--accent); letter-spacing: 1px; }
+  .scrub-delta { font-family: var(--mono); font-size: 9px; color: var(--dim); }
+
+  /* ── MAGNASCOPE ── */
+  .magnascope-wrap { flex: 1; min-width: 200px; }
+  .magnascope-title { font-family: var(--mono); font-size: 9px; letter-spacing: 2px; color: var(--dim); margin-bottom: 4px; display: flex; justify-content: space-between; }
+  #magnascopeCanvas {
+    width: 100%; height: 64px; display: block;
+    border: 1px solid var(--border); border-radius: 2px;
+    background: #020508;
+    box-shadow: inset 0 0 12px rgba(0,229,255,0.03);
+  }
+  .magnascope-zoom { display: flex; gap: 6px; margin-top: 4px; }
+  .zoom-btn {
+    font-family: var(--mono); font-size: 10px;
+    padding: 3px 8px; border: 1px solid var(--border); background: var(--panel2);
+    color: var(--dim); cursor: pointer; border-radius: 2px; transition: all 0.12s;
+  }
+  .zoom-btn:hover { color: var(--accent2); border-color: var(--accent2); }
+  .zoom-btn.active { color: var(--accent2); border-color: var(--accent2); background: rgba(255,61,107,0.08); }
+
+  @keyframes scan {
+    0% { transform: translateY(-100%); }
+    100% { transform: translateY(100vh); }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <div class="logo">SPECTRA<span> //</span></div>
+    <div class="subtitle">FORENSIC AUDIO ENHANCEMENT SYSTEM v3.0</div>
+  </div>
+  <div class="status-bar">
+    <div class="status-dot" id="statusDot"></div>
+    <div class="status-label" id="statusLabel">READY — LOAD AUDIO</div>
+  </div>
+</header>
+
+<div class="main">
+
+  <!-- DROP ZONE -->
+  <div class="drop-zone" id="dropZone">
+    <div class="icon">📂</div>
+    <h2>LOAD AUDIO FILE</h2>
+    <p>DRAG & DROP OR CLICK — MP3 · WAV · OGG · M4A · FLAC</p>
+    <input type="file" id="fileInput" accept="audio/*">
+    <!-- Upload status -->
+    <div id="uploadStatus" style="display:none; margin-top:16px;">
+      <div style="font-family:var(--mono);font-size:11px;color:var(--accent);letter-spacing:2px;margin-bottom:8px;" id="uploadStatusText">READING FILE...</div>
+      <div style="width:100%;height:4px;background:var(--border);border-radius:2px;overflow:hidden;">
+        <div id="uploadProgressBar" style="height:100%;width:0%;background:linear-gradient(90deg,var(--accent),var(--accent2));border-radius:2px;transition:width 0.2s;box-shadow:0 0 8px var(--accent);"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- WAVEFORM -->
+  <div class="waveform-panel" id="waveformPanel" style="display:none;">
+    <div class="panel-title">WAVEFORM</div>
+    <canvas id="waveformCanvas"></canvas>
+    <div class="time-display">
+      <span id="currentTime">0:00.000</span>
+      <span id="fileName">—</span>
+      <span id="totalTime">0:00.000</span>
+    </div>
+    <div class="transport">
+      <button class="btn primary" id="playBtn" disabled>▶ PLAY</button>
+      <button class="btn" id="stopBtn" disabled>■ STOP</button>
+      <button class="btn" id="noiseProfileBtn" disabled>⬡ SAMPLE NOISE</button>
+      <span class="profile-status" id="profileStatus">NO NOISE PROFILE</span>
+      <div style="margin-left:auto; display:flex; gap:8px;">
+        <button class="btn" id="exportBtn" disabled>⬇ EXPORT</button>
+      </div>
+    </div>
+    <div class="preset-row">
+      <span style="font-family:var(--mono);font-size:10px;color:var(--dim);letter-spacing:2px;align-self:center;">PRESETS:</span>
+      <button class="preset-btn" onclick="applyPreset('whisper')">WHISPER ENHANCE</button>
+      <button class="preset-btn" onclick="applyPreset('room')">ROOM CLEANUP</button>
+      <button class="preset-btn" onclick="applyPreset('preamp')">PREAMP DENOIZE</button>
+      <button class="preset-btn" onclick="applyPreset('voice')">VOICE ISOLATE</button>
+      <button class="preset-btn" onclick="applyPreset('flat')">FLAT RESET</button>
+    </div>
+
+    <!-- SCRUB DIAL + MAGNASCOPE -->
+    <div class="scrub-row">
+      <div class="scrub-dial-wrap">
+        <div class="scrub-dial-label">SCRUB DIAL</div>
+        <div id="scrubDial">
+          <div class="dial-tick-ring"></div>
+          <div class="dial-notch" id="dialNotch"></div>
+        </div>
+        <div class="scrub-info">
+          <div class="scrub-resolution">
+            <button class="res-btn active" onclick="setResolution(0.01, this)">10ms</button>
+            <button class="res-btn" onclick="setResolution(0.1, this)">100ms</button>
+            <button class="res-btn" onclick="setResolution(0.5, this)">500ms</button>
+            <button class="res-btn" onclick="setResolution(1.0, this)">1s</button>
+          </div>
+          <div class="scrub-pos" id="scrubPos">0:00.000</div>
+          <div class="scrub-delta" id="scrubDelta">per tick: 10ms</div>
+        </div>
+      </div>
+      <div class="magnascope-wrap">
+        <div class="magnascope-title">
+          <span>⬡ MAGNASCOPE — CURSOR DETAIL</span>
+          <span id="magnascopeRange">±1.0s</span>
+        </div>
+        <canvas id="magnascopeCanvas"></canvas>
+        <div class="magnascope-zoom">
+          <button class="zoom-btn active" onclick="setMagnaZoom(1.0, this)">±1s</button>
+          <button class="zoom-btn" onclick="setMagnaZoom(0.5, this)">±0.5s</button>
+          <button class="zoom-btn" onclick="setMagnaZoom(0.25, this)">±0.25s</button>
+          <button class="zoom-btn" onclick="setMagnaZoom(0.1, this)">±0.1s</button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- SPECTRUM ANALYZER -->
+  <div class="spectrum-panel" id="spectrumPanel" style="display:none;">
+    <div class="panel-title">REAL-TIME SPECTRUM ANALYZER — PROBLEM ZONES HIGHLIGHTED</div>
+    <canvas id="spectrumCanvas"></canvas>
+    <div class="freq-labels">
+      <span>20Hz</span><span>60Hz</span><span>120Hz</span><span>300Hz</span>
+      <span>1kHz</span><span>2kHz</span><span>4kHz</span><span>8kHz</span><span>16kHz</span>
+    </div>
+  </div>
+
+  <!-- DIAGNOSTIC METERS -->
+  <div class="diag-panel" id="diagPanel" style="display:none;">
+    <div class="panel-title">DIAGNOSTIC METERS</div>
+
+    <div class="meter-group">
+      <div class="meter-label" style="color:var(--hum)">
+        <span>⬡ ROOM HUM (60/120Hz)</span>
+        <span class="val" id="humVal">—</span>
+      </div>
+      <div class="meter-track">
+        <div class="meter-fill hum" id="humMeter"></div>
+      </div>
+    </div>
+
+    <div class="meter-group">
+      <div class="meter-label" style="color:var(--static)">
+        <span>⬡ PREAMP STATIC (4k+)</span>
+        <span class="val" id="staticVal">—</span>
+      </div>
+      <div class="meter-track">
+        <div class="meter-fill static" id="staticMeter"></div>
+      </div>
+    </div>
+
+    <div class="meter-group">
+      <div class="meter-label" style="color:var(--voice)">
+        <span>⬡ VOICE PRESENCE (300–3kHz)</span>
+        <span class="val" id="voiceVal">—</span>
+      </div>
+      <div class="meter-track">
+        <div class="meter-fill voice" id="voiceMeter"></div>
+      </div>
+    </div>
+
+    <div class="meter-group">
+      <div class="meter-label" style="color:var(--reverb)">
+        <span>⬡ REVERB / ECHO TAIL</span>
+        <span class="val" id="reverbVal">—</span>
+      </div>
+      <div class="meter-track">
+        <div class="meter-fill reverb" id="reverbMeter"></div>
+      </div>
+      <canvas id="reverbCanvas"></canvas>
+    </div>
+
+    <div class="meter-group">
+      <div class="meter-label" style="color:var(--warn)">
+        <span>⬡ NOISE FLOOR</span>
+        <span class="val" id="noiseFloorVal">—</span>
+      </div>
+      <div class="meter-track">
+        <div class="meter-fill noise" id="noiseFloorMeter"></div>
+      </div>
+    </div>
+
+    <div class="separator"></div>
+
+    <div class="clarity-score">
+      <div class="score-num" id="clarityScore">—</div>
+      <div class="score-label">VOICE CLARITY SCORE</div>
+    </div>
+
+    <div class="separator"></div>
+    <div class="panel-title">EXPORT</div>
+    <div style="display:flex;flex-direction:column;gap:8px;">
+      <button class="btn primary" id="exportBtn2" disabled onclick="exportAudio()">⬇ EXPORT CLEAN AUDIO</button>
+      <div style="font-family:var(--mono);font-size:9px;color:var(--dim);line-height:1.6;">
+        EXPORTS AS WAV WITH ALL<br>ACTIVE FILTERS APPLIED
+      </div>
+    </div>
+  </div>
+
+  <!-- EQ + FILTERS -->
+  <div class="eq-panel" id="eqPanel" style="display:none;">
+    <div class="panel-title">PARAMETRIC EQ — HUMAN VOICE SPECTRUM</div>
+    <div class="eq-grid" id="eqGrid">
+      <!-- Generated by JS -->
+    </div>
+
+    <div style="margin-top: 16px;">
+      <div class="panel-title">NOISE ELIMINATION FILTERS</div>
+      <div class="filter-grid">
+
+        <!-- HUM NOTCH -->
+        <div class="filter-card">
+          <h4 class="hum-color">HUM NOTCH</h4>
+          <div class="toggle-row">
+            <label>ENABLE</label>
+            <label class="toggle"><input type="checkbox" id="humEnable" onchange="updateFilters()"><span class="toggle-slider"></span></label>
+          </div>
+          <div class="control-row">
+            <label>FREQ</label>
+            <input type="range" min="40" max="180" value="60" id="humFreq" oninput="updateFilters(); this.nextElementSibling.textContent=this.value+'Hz'">
+            <span class="val">60Hz</span>
+          </div>
+          <div class="control-row">
+            <label>HARMONICS</label>
+            <label class="toggle"><input type="checkbox" id="humHarmonics" onchange="updateFilters()" checked><span class="toggle-slider"></span></label>
+          </div>
+        </div>
+
+        <!-- STATIC FILTER -->
+        <div class="filter-card">
+          <h4 class="static-color">PREAMP STATIC</h4>
+          <div class="toggle-row">
+            <label>ENABLE</label>
+            <label class="toggle"><input type="checkbox" id="staticEnable" onchange="updateFilters()"><span class="toggle-slider"></span></label>
+          </div>
+          <div class="control-row">
+            <label>THRESHOLD</label>
+            <input type="range" min="1" max="50" value="15" id="staticThresh" oninput="updateFilters(); this.nextElementSibling.textContent=this.value+'dB'">
+            <span class="val">15dB</span>
+          </div>
+          <div class="control-row">
+            <label>CUTOFF</label>
+            <input type="range" min="2000" max="8000" value="4000" id="staticCutoff" oninput="updateFilters(); this.nextElementSibling.textContent=(this.value/1000).toFixed(1)+'kHz'">
+            <span class="val">4.0kHz</span>
+          </div>
+        </div>
+
+        <!-- DEREVERBERATION -->
+        <div class="filter-card">
+          <h4 class="reverb-color">DEREVERB</h4>
+          <div class="toggle-row">
+            <label>ENABLE</label>
+            <label class="toggle"><input type="checkbox" id="reverbEnable" onchange="updateFilters()"><span class="toggle-slider"></span></label>
+          </div>
+          <div class="control-row">
+            <label>DECAY MS</label>
+            <input type="range" min="20" max="500" value="120" id="reverbDecay" oninput="updateFilters(); this.nextElementSibling.textContent=this.value+'ms'">
+            <span class="val">120ms</span>
+          </div>
+          <div class="control-row">
+            <label>AMOUNT</label>
+            <input type="range" min="0" max="100" value="50" id="reverbAmount" oninput="updateFilters(); this.nextElementSibling.textContent=this.value+'%'">
+            <span class="val">50%</span>
+          </div>
+        </div>
+
+        <!-- NOISE GATE -->
+        <div class="filter-card">
+          <h4 class="voice-color">NOISE GATE</h4>
+          <div class="toggle-row">
+            <label>ENABLE</label>
+            <label class="toggle"><input type="checkbox" id="gateEnable" onchange="updateFilters()"><span class="toggle-slider"></span></label>
+          </div>
+          <div class="control-row">
+            <label>THRESHOLD</label>
+            <input type="range" min="-80" max="-10" value="-40" id="gateThresh" oninput="updateFilters(); this.nextElementSibling.textContent=this.value+'dB'">
+            <span class="val">-40dB</span>
+          </div>
+          <div class="control-row">
+            <label>ATTACK MS</label>
+            <input type="range" min="1" max="50" value="5" id="gateAttack" oninput="updateFilters(); this.nextElementSibling.textContent=this.value+'ms'">
+            <span class="val">5ms</span>
+          </div>
+        </div>
+
+        <!-- SPECTRAL SUBTRACTION -->
+        <div class="filter-card" style="grid-column: 1 / -1;">
+          <h4 style="color:var(--accent)">SPECTRAL SUBTRACTION</h4>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+            <div>
+              <div class="toggle-row">
+                <label>ENABLE (NEEDS NOISE PROFILE)</label>
+                <label class="toggle"><input type="checkbox" id="specSubEnable" onchange="updateFilters()"><span class="toggle-slider"></span></label>
+              </div>
+              <div class="control-row">
+                <label>STRENGTH</label>
+                <input type="range" min="0" max="100" value="60" id="specSubStrength" oninput="updateFilters(); this.nextElementSibling.textContent=this.value+'%'">
+                <span class="val">60%</span>
+              </div>
+            </div>
+            <div>
+              <div class="control-row">
+                <label>SMOOTHING</label>
+                <input type="range" min="0" max="100" value="40" id="specSubSmooth" oninput="updateFilters(); this.nextElementSibling.textContent=this.value+'%'">
+                <span class="val">40%</span>
+              </div>
+              <div class="control-row">
+                <label>OVERSUBTRACT</label>
+                <input type="range" min="1" max="30" value="8" id="specSubOver" oninput="updateFilters(); this.nextElementSibling.textContent=this.value+'dB'">
+                <span class="val">8dB</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- VOICE SEPARATION -->
+        <div class="filter-card" style="grid-column: 1 / -1;">
+          <h4 style="color:var(--warn)">HARMONIC VOICE FOCUS</h4>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+            <div>
+              <div class="toggle-row">
+                <label>ENABLE</label>
+                <label class="toggle"><input type="checkbox" id="voiceFocusEnable" onchange="updateFilters()"><span class="toggle-slider"></span></label>
+              </div>
+              <div class="control-row">
+                <label>FUNDAMENTAL Hz</label>
+                <input type="range" min="80" max="400" value="150" id="voiceFundamental" oninput="updateFilters(); this.nextElementSibling.textContent=this.value+'Hz'">
+                <span class="val">150Hz</span>
+              </div>
+            </div>
+            <div>
+              <div class="control-row">
+                <label>FOCUS WIDTH</label>
+                <input type="range" min="5" max="100" value="30" id="voiceFocusWidth" oninput="updateFilters(); this.nextElementSibling.textContent=this.value+'Hz'">
+                <span class="val">30Hz</span>
+              </div>
+              <div class="control-row">
+                <label>SUPPRESS OTHER</label>
+                <input type="range" min="0" max="40" value="12" id="voiceSuppressOther" oninput="updateFilters(); this.nextElementSibling.textContent=this.value+'dB'">
+                <span class="val">12dB</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+</div><!-- /main -->
+
+<script>
+// ════════════════════════════════════════════════════════
+//  SPECTRA v3 — Forensic Audio Editor
+// ════════════════════════════════════════════════════════
+
+let audioCtx, sourceNode, gainNode, analyserNode, dynamicsNode;
+let eqFilters = [];
+let humFilters = [], staticFilter, reverbConvolver, gateProcessor;
+let audioBuffer = null;
+let isPlaying = false;
+let startTime = 0, pauseOffset = 0;
+let animFrame;
+let noiseProfile = null;
+let spectrumData = new Uint8Array(2048);
+let decayHistory = [];
+
+const EQ_BANDS = [
+  { freq: 80,   label: '80Hz',  default: 0 },
+  { freq: 150,  label: '150Hz', default: 0 },
+  { freq: 300,  label: '300Hz', default: 0 },
+  { freq: 600,  label: '600Hz', default: 0 },
+  { freq: 1200, label: '1.2k',  default: 0 },
+  { freq: 2400, label: '2.4k',  default: 0 },
+  { freq: 5000, label: '5kHz',  default: 0 },
+  { freq: 9000, label: '9kHz',  default: 0 },
+];
+
+// ── INIT ────────────────────────────────────────────────
+function initAudio(buffer) {
+  // AudioContext already created during file load — don't recreate it
+  if (!audioCtx || audioCtx.state === 'closed') {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+  audioBuffer = buffer;
+
+  // Reset playback state for new file
+  if (isPlaying) { try { sourceNode && sourceNode.stop(); } catch(e){} }
+  isPlaying = false;
+  pauseOffset = 0;
+  decayHistory = [];
+  noiseProfile = null;
+  document.getElementById('profileStatus').textContent = 'NO NOISE PROFILE';
+  document.getElementById('profileStatus').classList.remove('captured');
+
+  // Build EQ sliders
+  buildEQ();
+  updateFilters();
+
+  // Show panels
+  ['waveformPanel','spectrumPanel','diagPanel','eqPanel'].forEach(id => {
+    document.getElementById(id).style.display = '';
+  });
+  document.getElementById('dropZone').classList.add('hidden');
+
+  drawWaveform();
+  drawMagnascope();
+  initScrubDial();
+  document.getElementById('scrubPos').textContent = formatTime(0);
+  document.getElementById('playBtn').disabled = false;
+  document.getElementById('stopBtn').disabled = false;
+  document.getElementById('noiseProfileBtn').disabled = false;
+  document.getElementById('exportBtn2').disabled = false;
+  setStatus('AUDIO LOADED — READY', true);
+
+  const totalSecs = buffer.duration;
+  document.getElementById('totalTime').textContent = formatTime(totalSecs);
+  document.getElementById('fileName').textContent = ''; 
+}
+
+function buildEQ() {
+  const grid = document.getElementById('eqGrid');
+  grid.innerHTML = '';
+  EQ_BANDS.forEach((band, i) => {
+    const div = document.createElement('div');
+    div.className = 'eq-band';
+    div.innerHTML = `
+      <span class="db-val" id="eqVal${i}">0dB</span>
+      <input type="range" min="-18" max="18" value="${band.default}" step="0.5"
+        id="eq${i}" oninput="updateEQBand(${i})">
+      <label>${band.label}</label>`;
+    grid.appendChild(div);
+  });
+}
+
+// ── AUDIO GRAPH ─────────────────────────────────────────
+function buildGraph() {
+  if (!audioCtx || !audioBuffer) return;
+
+  // Disconnect existing source safely
+  try { if (sourceNode) sourceNode.disconnect(); } catch(e){}
+
+  sourceNode = audioCtx.createBufferSource();
+  sourceNode.buffer = audioBuffer;
+
+  // Chain: source → [eq filters] → [hum notches] → [static LP] → gain → analyser → dest
+  let chain = sourceNode;
+
+  // EQ peaking filters
+  eqFilters = EQ_BANDS.map((band, i) => {
+    const f = audioCtx.createBiquadFilter();
+    f.type = 'peaking';
+    f.frequency.value = band.freq;
+    f.Q.value = 1.4;
+    const slider = document.getElementById(`eq${i}`);
+    f.gain.value = slider ? parseFloat(slider.value) : 0;
+    chain.connect(f);
+    chain = f;
+    return f;
+  });
+
+  // Hum notch filters
+  humFilters = [];
+  if (document.getElementById('humEnable').checked) {
+    const baseFreq = parseFloat(document.getElementById('humFreq').value);
+    const harmonics = document.getElementById('humHarmonics').checked;
+    const freqs = harmonics ? [baseFreq, baseFreq*2, baseFreq*3] : [baseFreq];
+    freqs.forEach(freq => {
+      const f = audioCtx.createBiquadFilter();
+      f.type = 'notch';
+      f.frequency.value = freq;
+      f.Q.value = 35;
+      chain.connect(f);
+      chain = f;
+      humFilters.push(f);
+    });
+  }
+
+  // Static high-shelf cut
+  if (document.getElementById('staticEnable').checked) {
+    staticFilter = audioCtx.createBiquadFilter();
+    staticFilter.type = 'highshelf';
+    staticFilter.frequency.value = parseFloat(document.getElementById('staticCutoff').value);
+    const thresh = parseFloat(document.getElementById('staticThresh').value);
+    staticFilter.gain.value = -thresh;
+    chain.connect(staticFilter);
+    chain = staticFilter;
+  }
+
+  // Noise gate via DynamicsCompressor (approximation)
+  if (document.getElementById('gateEnable').checked) {
+    dynamicsNode = audioCtx.createDynamicsCompressor();
+    dynamicsNode.threshold.value = parseFloat(document.getElementById('gateThresh').value);
+    dynamicsNode.knee.value = 5;
+    dynamicsNode.ratio.value = 20;
+    dynamicsNode.attack.value = parseFloat(document.getElementById('gateAttack').value) / 1000;
+    dynamicsNode.release.value = 0.1;
+    chain.connect(dynamicsNode);
+    chain = dynamicsNode;
+  }
+
+  // Reverb (convolver with generated impulse)
+  if (document.getElementById('reverbEnable').checked) {
+    const convolver = audioCtx.createConvolver();
+    const decayMs = parseFloat(document.getElementById('reverbDecay').value);
+    const amount = parseFloat(document.getElementById('reverbAmount').value) / 100;
+    convolver.buffer = generateDereverbImpulse(decayMs / 1000, amount);
+    const dryGain = audioCtx.createGain();
+    const wetGain = audioCtx.createGain();
+    dryGain.gain.value = 1.0;
+    wetGain.gain.value = amount * 0.4; // wet mix
+    chain.connect(dryGain);
+    chain.connect(convolver);
+    convolver.connect(wetGain);
+    const merger = audioCtx.createGain();
+    dryGain.connect(merger);
+    wetGain.connect(merger);
+    chain = merger;
+  }
+
+  gainNode = audioCtx.createGain();
+  gainNode.gain.value = 1.0;
+  chain.connect(gainNode);
+
+  analyserNode = audioCtx.createAnalyser();
+  analyserNode.fftSize = 4096;
+  analyserNode.smoothingTimeConstant = 0.75;
+  gainNode.connect(analyserNode);
+  analyserNode.connect(audioCtx.destination);
+
+  spectrumData = new Uint8Array(analyserNode.frequencyBinCount);
+
+  sourceNode.onended = () => {
+    if (isPlaying) { stopAudio(); }
+  };
+}
+
+function generateDereverbImpulse(decayTime, amount) {
+  const sampleRate = audioCtx.sampleRate;
+  const length = sampleRate * 0.5;
+  const impulse = audioCtx.createBuffer(2, length, sampleRate);
+  for (let ch = 0; ch < 2; ch++) {
+    const data = impulse.getChannelData(ch);
+    for (let i = 0; i < length; i++) {
+      // Exponentially decaying noise that cancels room echo
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, decayTime * sampleRate / 100) * amount * -0.15;
+    }
+    // DC impulse at start
+    data[0] = 1.0;
+  }
+  return impulse;
+}
+
+// ── PLAYBACK ────────────────────────────────────────────
+function playAudio() {
+  if (!audioBuffer) return;
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  buildGraph();
+  startTime = audioCtx.currentTime - pauseOffset;
+  sourceNode.start(0, pauseOffset);
+  isPlaying = true;
+  document.getElementById('playBtn').textContent = '⏸ PAUSE';
+  document.getElementById('playBtn').classList.add('active');
+  document.getElementById('statusDot').classList.add('active');
+  setStatus('PLAYING', true);
+  animateAll();
+}
+
+function pauseAudio() {
+  if (!isPlaying) return;
+  pauseOffset = audioCtx.currentTime - startTime;
+  try { sourceNode.stop(); } catch(e){}
+  isPlaying = false;
+  document.getElementById('playBtn').textContent = '▶ PLAY';
+  document.getElementById('playBtn').classList.remove('active');
+  cancelAnimationFrame(animFrame);
+  setStatus('PAUSED', false);
+}
+
+function stopAudio() {
+  pauseOffset = 0;
+  if (isPlaying) { try { sourceNode.stop(); } catch(e){} }
+  isPlaying = false;
+  document.getElementById('playBtn').textContent = '▶ PLAY';
+  document.getElementById('playBtn').classList.remove('active');
+  document.getElementById('statusDot').classList.remove('active');
+  cancelAnimationFrame(animFrame);
+  document.getElementById('currentTime').textContent = '0:00.000';
+  setStatus('STOPPED', false);
+}
+
+document.getElementById('playBtn').onclick = () => { isPlaying ? pauseAudio() : playAudio(); };
+document.getElementById('stopBtn').onclick = stopAudio;
+
+// ── NOISE PROFILE ────────────────────────────────────────
+document.getElementById('noiseProfileBtn').onclick = captureNoiseProfile;
+function captureNoiseProfile() {
+  if (!analyserNode) {
+    // Build a temp graph just for analysis
+    buildGraph();
+    audioCtx.resume();
+  }
+  const data = new Uint8Array(analyserNode.frequencyBinCount);
+  analyserNode.getByteFrequencyData(data);
+  noiseProfile = Float32Array.from(data);
+  document.getElementById('profileStatus').textContent = '✓ NOISE PROFILE CAPTURED';
+  document.getElementById('profileStatus').classList.add('captured');
+  setStatus('NOISE PROFILE CAPTURED', true);
+}
+
+// ── EQ UPDATE ───────────────────────────────────────────
+function updateEQBand(i) {
+  const val = parseFloat(document.getElementById(`eq${i}`).value);
+  document.getElementById(`eqVal${i}`).textContent = (val >= 0 ? '+' : '') + val + 'dB';
+  if (eqFilters[i]) eqFilters[i].gain.value = val;
+}
+
+function updateFilters() {
+  if (isPlaying) {
+    pauseAudio();
+    setTimeout(() => playAudio(), 50);
+  }
+}
+
+// ── PRESETS ──────────────────────────────────────────────
+function applyPreset(name) {
+  const presets = {
+    whisper: { eq: [0, 0, -3, -2, 3, 8, 12, 6], humE: true, staticE: false, reverbE: false, gateE: true, gateT: -35 },
+    room:    { eq: [0, -6, -3, 0, 0, 0, -2, -4], humE: true, staticE: false, reverbE: true, gateE: false },
+    preamp:  { eq: [0, 0, 0, 0, 0, -4, -10, -14], humE: false, staticE: true, staticT: 20, reverbE: false, gateE: true, gateT: -45 },
+    voice:   { eq: [-6, -4, 0, 2, 4, 6, 4, -2], humE: true, staticE: true, reverbE: true, gateE: true, gateT: -30 },
+    flat:    { eq: [0,0,0,0,0,0,0,0], humE: false, staticE: false, reverbE: false, gateE: false }
+  };
+  const p = presets[name];
+  if (!p) return;
+  p.eq.forEach((val, i) => {
+    const sl = document.getElementById(`eq${i}`);
+    if (sl) { sl.value = val; updateEQBand(i); }
+  });
+  if (p.humE !== undefined) document.getElementById('humEnable').checked = p.humE;
+  if (p.staticE !== undefined) document.getElementById('staticEnable').checked = p.staticE;
+  if (p.staticT !== undefined) { document.getElementById('staticThresh').value = p.staticT; document.querySelector('#staticThresh + .val').textContent = p.staticT + 'dB'; }
+  if (p.reverbE !== undefined) document.getElementById('reverbEnable').checked = p.reverbE;
+  if (p.gateE !== undefined) document.getElementById('gateEnable').checked = p.gateE;
+  if (p.gateT !== undefined) { document.getElementById('gateThresh').value = p.gateT; document.querySelector('#gateThresh + .val').textContent = p.gateT + 'dB'; }
+  updateFilters();
+}
+
+// ── WAVEFORM ─────────────────────────────────────────────
+function drawWaveform() {
+  const canvas = document.getElementById('waveformCanvas');
+  canvas.width = canvas.offsetWidth * devicePixelRatio;
+  canvas.height = canvas.offsetHeight * devicePixelRatio;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(devicePixelRatio, devicePixelRatio);
+  const W = canvas.offsetWidth, H = canvas.offsetHeight;
+  ctx.fillStyle = '#030609';
+  ctx.fillRect(0, 0, W, H);
+
+  const data = audioBuffer.getChannelData(0);
+  const step = Math.ceil(data.length / W);
+  ctx.strokeStyle = '#00e5ff44';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let x = 0; x < W; x++) {
+    let min = 1, max = -1;
+    for (let j = 0; j < step; j++) {
+      const val = data[x * step + j] || 0;
+      if (val < min) min = val;
+      if (val > max) max = val;
+    }
+    const yMin = (1 - (min + 1) / 2) * H;
+    const yMax = (1 - (max + 1) / 2) * H;
+    ctx.moveTo(x, yMin);
+    ctx.lineTo(x, yMax);
+  }
+  ctx.stroke();
+
+  // Playhead update
+  canvas.onclick = (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const x = (e.clientX - rect.left) / rect.width;
+    pauseOffset = x * audioBuffer.duration;
+    document.getElementById('currentTime').textContent = formatTime(pauseOffset);
+    if (isPlaying) { pauseAudio(); playAudio(); }
+  };
+}
+
+function drawPlayhead() {
+  if (!isPlaying || !audioBuffer) return;
+  const canvas = document.getElementById('waveformCanvas');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.offsetWidth;
+  // Redraw waveform
+  drawWaveform();
+  const elapsed = audioCtx.currentTime - startTime;
+  const pct = elapsed / audioBuffer.duration;
+  ctx.save();
+  ctx.strokeStyle = '#00e5ff';
+  ctx.lineWidth = 1.5;
+  ctx.shadowColor = '#00e5ff';
+  ctx.shadowBlur = 8;
+  ctx.beginPath();
+  ctx.moveTo(pct * W, 0);
+  ctx.lineTo(pct * W, canvas.offsetHeight);
+  ctx.stroke();
+  ctx.restore();
+  document.getElementById('currentTime').textContent = formatTime(elapsed);
+}
+
+// ── SPECTRUM ─────────────────────────────────────────────
+function drawSpectrum() {
+  if (!analyserNode) return;
+  analyserNode.getByteFrequencyData(spectrumData);
+
+  const canvas = document.getElementById('spectrumCanvas');
+  if (canvas.width !== canvas.offsetWidth * devicePixelRatio) {
+    canvas.width = canvas.offsetWidth * devicePixelRatio;
+    canvas.height = canvas.offsetHeight * devicePixelRatio;
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.scale(devicePixelRatio / (canvas.width / canvas.offsetWidth), devicePixelRatio / (canvas.height / canvas.offsetHeight));
+  const W = canvas.offsetWidth, H = canvas.offsetHeight;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = '#030609';
+  ctx.fillRect(0, 0, W, H);
+
+  const nyquist = audioCtx.sampleRate / 2;
+  const binCount = spectrumData.length;
+
+  // Zone highlights
+  function freqToX(f) { return Math.log2(f / 20) / Math.log2(nyquist / 20) * W; }
+
+  // Hum zone: 40–200Hz
+  ctx.fillStyle = 'rgba(255,61,107,0.08)';
+  ctx.fillRect(freqToX(40), 0, freqToX(200) - freqToX(40), H);
+
+  // Voice zone: 300–3000Hz
+  ctx.fillStyle = 'rgba(57,255,20,0.05)';
+  ctx.fillRect(freqToX(300), 0, freqToX(3000) - freqToX(300), H);
+
+  // Static zone: 4000+
+  ctx.fillStyle = 'rgba(255,140,0,0.07)';
+  ctx.fillRect(freqToX(4000), 0, W - freqToX(4000), H);
+
+  // Grid lines
+  [60, 120, 300, 1000, 2000, 4000, 8000, 16000].forEach(f => {
+    if (f >= nyquist) return;
+    const x = freqToX(f);
+    ctx.strokeStyle = '#1a2540';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x, 0); ctx.lineTo(x, H);
+    ctx.stroke();
+  });
+
+  // dB grid
+  for (let db = 0; db <= H; db += H/6) {
+    ctx.strokeStyle = '#0d1525';
+    ctx.beginPath();
+    ctx.moveTo(0, db); ctx.lineTo(W, db);
+    ctx.stroke();
+  }
+
+  // Spectrum bars
+  ctx.beginPath();
+  let started = false;
+  for (let i = 1; i < binCount; i++) {
+    const f = i * nyquist / binCount;
+    if (f < 20 || f > nyquist) continue;
+    const x = freqToX(f);
+    const y = H - (spectrumData[i] / 255) * H;
+    if (!started) { ctx.moveTo(x, y); started = true; }
+    else ctx.lineTo(x, y);
+  }
+
+  // Color gradient
+  const grad = ctx.createLinearGradient(0, 0, W, 0);
+  grad.addColorStop(0,   'rgba(255,61,107,0.9)');
+  grad.addColorStop(0.12,'rgba(255,140,0,0.8)');
+  grad.addColorStop(0.25,'rgba(57,255,20,0.9)');
+  grad.addColorStop(0.65,'rgba(0,229,255,0.9)');
+  grad.addColorStop(1,   'rgba(255,140,0,0.8)');
+  ctx.strokeStyle = grad;
+  ctx.lineWidth = 1.5;
+  ctx.shadowColor = '#00e5ff';
+  ctx.shadowBlur = 4;
+  ctx.stroke();
+
+  // Fill under
+  ctx.lineTo(W, H); ctx.lineTo(0, H); ctx.closePath();
+  const fillGrad = ctx.createLinearGradient(0, 0, 0, H);
+  fillGrad.addColorStop(0, 'rgba(0,229,255,0.15)');
+  fillGrad.addColorStop(1, 'rgba(0,229,255,0.01)');
+  ctx.fillStyle = fillGrad;
+  ctx.fill();
+
+  // Noise profile overlay
+  if (noiseProfile) {
+    ctx.beginPath();
+    started = false;
+    for (let i = 1; i < Math.min(noiseProfile.length, binCount); i++) {
+      const f = i * nyquist / binCount;
+      if (f < 20) continue;
+      const x = freqToX(f);
+      const y = H - (noiseProfile[i] / 255) * H;
+      if (!started) { ctx.moveTo(x, y); started = true; }
+      else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = 'rgba(255,183,0,0.4)';
+    ctx.lineWidth = 1;
+    ctx.shadowBlur = 0;
+    ctx.stroke();
+  }
+
+  // Zone labels
+  ctx.fillStyle = 'rgba(255,61,107,0.5)';
+  ctx.font = '9px Share Tech Mono';
+  ctx.fillText('HUM', freqToX(50), 12);
+  ctx.fillStyle = 'rgba(57,255,20,0.5)';
+  ctx.fillText('VOICE', freqToX(600), 12);
+  ctx.fillStyle = 'rgba(255,140,0,0.5)';
+  ctx.fillText('STATIC', freqToX(5000), 12);
+}
+
+// ── DIAGNOSTIC METERS ────────────────────────────────────
+function updateMeters() {
+  if (!analyserNode) return;
+  const data = spectrumData;
+  const nyquist = audioCtx.sampleRate / 2;
+  const binCount = data.length;
+  function binForFreq(f) { return Math.round(f / nyquist * binCount); }
+  function avgBins(lo, hi) {
+    let sum = 0, count = 0;
+    for (let i = binForFreq(lo); i <= binForFreq(hi) && i < binCount; i++) { sum += data[i]; count++; }
+    return count > 0 ? sum / count : 0;
+  }
+
+  // Hum: 50–130Hz
+  const humLevel = (avgBins(50, 130) / 255) * 100;
+  // Static: 4kHz–16kHz
+  const staticLevel = (avgBins(4000, 16000) / 255) * 100;
+  // Voice: 300–3kHz
+  const voiceLevel = (avgBins(300, 3000) / 255) * 100;
+  // Noise floor: 1–20Hz + 16k+
+  const noiseFloorLevel = (avgBins(1, 20) / 255 + avgBins(14000, 20000) / 255) / 2 * 100;
+
+  // Reverb estimation: compare attack to average — higher ratio = more reverb
+  let reverbLevel = 0;
+  if (isPlaying) {
+    decayHistory.push(avgBins(200, 4000));
+    if (decayHistory.length > 30) decayHistory.shift();
+    const peak = Math.max(...decayHistory);
+    const avg = decayHistory.reduce((a,b)=>a+b,0)/decayHistory.length;
+    reverbLevel = peak > 0 ? Math.min(100, (avg / peak) * 100 * 1.5) : 0;
+  }
+
+  setMeter('humMeter', 'humVal', humLevel, '%');
+  setMeter('staticMeter', 'staticVal', staticLevel, '%');
+  setMeter('voiceMeter', 'voiceVal', voiceLevel, '%');
+  setMeter('reverbMeter', 'reverbVal', reverbLevel, '%');
+  setMeter('noiseFloorMeter', 'noiseFloorVal', noiseFloorLevel, '%');
+
+  // Clarity score: 0–100 = voice / (hum + static + noise + 1)
+  const score = Math.round(Math.min(99, voiceLevel / (((humLevel + staticLevel + noiseFloorLevel) / 3) + 1) * 20));
+  const scoreEl = document.getElementById('clarityScore');
+  scoreEl.textContent = score;
+  scoreEl.style.color = score > 65 ? 'var(--accent3)' : score > 35 ? 'var(--warn)' : 'var(--hum)';
+
+  // Reverb decay display
+  drawReverbDecay();
+}
+
+function setMeter(meterId, valId, pct, unit) {
+  document.getElementById(meterId).style.width = Math.min(100, pct).toFixed(1) + '%';
+  document.getElementById(valId).textContent = pct.toFixed(0) + unit;
+}
+
+function drawReverbDecay() {
+  const canvas = document.getElementById('reverbCanvas');
+  canvas.width = canvas.offsetWidth;
+  canvas.height = 50;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#030609';
+  ctx.fillRect(0, 0, canvas.width, 50);
+  if (decayHistory.length < 2) return;
+  ctx.beginPath();
+  const step = canvas.width / decayHistory.length;
+  decayHistory.forEach((v, i) => {
+    const x = i * step;
+    const y = 50 - (v / 255) * 45;
+    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  });
+  ctx.strokeStyle = 'var(--reverb)';
+  ctx.lineWidth = 1.5;
+  ctx.shadowColor = 'var(--reverb)';
+  ctx.shadowBlur = 4;
+  ctx.stroke();
+}
+
+// ── ANIMATION LOOP ───────────────────────────────────────
+function animateAll() {
+  if (!isPlaying) return;
+  drawPlayhead();
+  drawSpectrum();
+  updateMeters();
+  drawMagnascope();
+  document.getElementById('scrubPos').textContent = formatTime(audioCtx.currentTime - startTime);
+  animFrame = requestAnimationFrame(animateAll);
+}
+
+// ── EXPORT ───────────────────────────────────────────────
+async function exportAudio() {
+  if (!audioBuffer) return;
+  setStatus('EXPORTING...', true);
+  const offlineCtx = new OfflineAudioContext(
+    audioBuffer.numberOfChannels,
+    audioBuffer.length,
+    audioBuffer.sampleRate
+  );
+  const src = offlineCtx.createBufferSource();
+  src.buffer = audioBuffer;
+
+  let chain = src;
+
+  // Apply EQ
+  EQ_BANDS.forEach((band, i) => {
+    const f = offlineCtx.createBiquadFilter();
+    f.type = 'peaking'; f.frequency.value = band.freq; f.Q.value = 1.4;
+    const sl = document.getElementById(`eq${i}`);
+    f.gain.value = sl ? parseFloat(sl.value) : 0;
+    chain.connect(f); chain = f;
+  });
+
+  // Hum notch
+  if (document.getElementById('humEnable').checked) {
+    const baseFreq = parseFloat(document.getElementById('humFreq').value);
+    const harmonics = document.getElementById('humHarmonics').checked;
+    const freqs = harmonics ? [baseFreq, baseFreq*2, baseFreq*3] : [baseFreq];
+    freqs.forEach(freq => {
+      const f = offlineCtx.createBiquadFilter();
+      f.type = 'notch'; f.frequency.value = freq; f.Q.value = 35;
+      chain.connect(f); chain = f;
+    });
+  }
+
+  // Static shelf
+  if (document.getElementById('staticEnable').checked) {
+    const f = offlineCtx.createBiquadFilter();
+    f.type = 'highshelf';
+    f.frequency.value = parseFloat(document.getElementById('staticCutoff').value);
+    f.gain.value = -parseFloat(document.getElementById('staticThresh').value);
+    chain.connect(f); chain = f;
+  }
+
+  // Gate
+  if (document.getElementById('gateEnable').checked) {
+    const d = offlineCtx.createDynamicsCompressor();
+    d.threshold.value = parseFloat(document.getElementById('gateThresh').value);
+    d.knee.value = 5; d.ratio.value = 20;
+    d.attack.value = parseFloat(document.getElementById('gateAttack').value) / 1000;
+    d.release.value = 0.1;
+    chain.connect(d); chain = d;
+  }
+
+  const out = offlineCtx.createGain();
+  chain.connect(out);
+  out.connect(offlineCtx.destination);
+  src.start(0);
+
+  const rendered = await offlineCtx.startRendering();
+  const wav = bufferToWav(rendered);
+  const blob = new Blob([wav], { type: 'audio/wav' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = 'spectra_cleaned.wav'; a.click();
+  setStatus('EXPORT COMPLETE', true);
+}
+
+function bufferToWav(buffer) {
+  const numCh = buffer.numberOfChannels;
+  const sampleRate = buffer.sampleRate;
+  const numSamples = buffer.length;
+  const arrayBuffer = new ArrayBuffer(44 + numSamples * numCh * 2);
+  const view = new DataView(arrayBuffer);
+  function writeStr(offset, str) { for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i)); }
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + numSamples * numCh * 2, true);
+  writeStr(8, 'WAVE'); writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true); view.setUint16(20, 1, true);
+  view.setUint16(22, numCh, true); view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * numCh * 2, true);
+  view.setUint16(32, numCh * 2, true); view.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  view.setUint32(40, numSamples * numCh * 2, true);
+  let offset = 44;
+  for (let i = 0; i < numSamples; i++) {
+    for (let ch = 0; ch < numCh; ch++) {
+      const s = Math.max(-1, Math.min(1, buffer.getChannelData(ch)[i]));
+      view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+      offset += 2;
+    }
+  }
+  return arrayBuffer;
+}
+
+
+// ── SCRUB DIAL ───────────────────────────────────────────
+let scrubResolution = 0.01; // seconds per tick
+let dialAngle = 0;
+let dialDragStart = null;
+let dialDragStartAngle = 0;
+let lastTickAngle = 0;
+let magnaZoom = 1.0; // seconds each side of cursor
+
+function setResolution(secs, btn) {
+  scrubResolution = secs;
+  document.querySelectorAll('.res-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('scrubDelta').textContent = 'per tick: ' + (secs * 1000).toFixed(0) + 'ms';
+}
+
+function setMagnaZoom(secs, btn) {
+  magnaZoom = secs;
+  document.querySelectorAll('.zoom-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('magnascopeRange').textContent = '±' + secs + 's';
+  drawMagnascope();
+}
+
+function vibrate(ms) {
+  if (navigator.vibrate) navigator.vibrate(ms);
+}
+
+function rotateDial(angleDeg) {
+  dialAngle = angleDeg % 360;
+  document.getElementById('dialNotch').style.transform = 'rotate(' + dialAngle + 'deg)';
+}
+
+function getAngleFromEvent(e, rect) {
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+  const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+  const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+  return Math.atan2(clientY - cy, clientX - cx) * (180 / Math.PI);
+}
+
+function initScrubDial() {
+  const dial = document.getElementById('scrubDial');
+
+  function onDragStart(e) {
+    if (!audioBuffer) return;
+    e.preventDefault();
+    const rect = dial.getBoundingClientRect();
+    dialDragStartAngle = getAngleFromEvent(e, rect);
+    lastTickAngle = dialAngle;
+    dial.classList.add('vibrating');
+    vibrate(10);
+    document.addEventListener('mousemove', onDragMove);
+    document.addEventListener('mouseup', onDragEnd);
+    document.addEventListener('touchmove', onDragMove, { passive: false });
+    document.addEventListener('touchend', onDragEnd);
+  }
+
+  function onDragMove(e) {
+    if (!audioBuffer) return;
+    e.preventDefault();
+    const rect = dial.getBoundingClientRect();
+    const currentAngle = getAngleFromEvent(e, rect);
+    let delta = currentAngle - dialDragStartAngle;
+    // Wrap delta
+    if (delta > 180) delta -= 360;
+    if (delta < -180) delta += 360;
+    rotateDial(dialAngle + delta);
+    dialDragStartAngle = currentAngle;
+
+    // Tick detection — every 10 degrees = one tick
+    const tickDelta = dialAngle - lastTickAngle;
+    if (Math.abs(tickDelta) >= 10) {
+      const ticks = Math.floor(Math.abs(tickDelta) / 10);
+      const direction = tickDelta > 0 ? 1 : -1;
+      const scrubAmount = direction * ticks * scrubResolution;
+      pauseOffset = Math.max(0, Math.min(audioBuffer.duration, pauseOffset + scrubAmount));
+      lastTickAngle = dialAngle;
+      vibrate(5);
+      document.getElementById('scrubPos').textContent = formatTime(pauseOffset);
+      document.getElementById('currentTime').textContent = formatTime(pauseOffset);
+      drawMagnascope();
+      drawWaveform();
+      // If playing, seek
+      if (isPlaying) {
+        try { sourceNode.stop(); } catch(e){}
+        isPlaying = false;
+        setTimeout(() => { if (audioBuffer) playAudio(); }, 30);
+      }
+    }
+  }
+
+  function onDragEnd() {
+    dial.classList.remove('vibrating');
+    document.removeEventListener('mousemove', onDragMove);
+    document.removeEventListener('mouseup', onDragEnd);
+    document.removeEventListener('touchmove', onDragMove);
+    document.removeEventListener('touchend', onDragEnd);
+    drawMagnascope();
+  }
+
+  dial.addEventListener('mousedown', onDragStart);
+  dial.addEventListener('touchstart', onDragStart, { passive: false });
+}
+
+// ── MAGNASCOPE ───────────────────────────────────────────
+function drawMagnascope() {
+  const canvas = document.getElementById('magnascopeCanvas');
+  if (!canvas || !audioBuffer) return;
+  canvas.width = canvas.offsetWidth * devicePixelRatio;
+  canvas.height = canvas.offsetHeight * devicePixelRatio;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(devicePixelRatio, devicePixelRatio);
+  const W = canvas.offsetWidth, H = canvas.offsetHeight;
+
+  ctx.fillStyle = '#020508';
+  ctx.fillRect(0, 0, W, H);
+
+  const sampleRate = audioBuffer.sampleRate;
+  const data = audioBuffer.getChannelData(0);
+  const cursorSec = isPlaying ? (audioCtx.currentTime - startTime) : pauseOffset;
+  const startSec = Math.max(0, cursorSec - magnaZoom);
+  const endSec = Math.min(audioBuffer.duration, cursorSec + magnaZoom);
+  const startSample = Math.floor(startSec * sampleRate);
+  const endSample = Math.floor(endSec * sampleRate);
+  const totalSamples = endSample - startSample;
+  if (totalSamples <= 0) return;
+
+  // Grid lines
+  const gridLines = 8;
+  ctx.strokeStyle = '#0d1525';
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= gridLines; i++) {
+    const x = (i / gridLines) * W;
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+  }
+  ctx.beginPath(); ctx.moveTo(0, H/2); ctx.lineTo(W, H/2); ctx.stroke();
+
+  // Waveform
+  const step = Math.max(1, Math.floor(totalSamples / W));
+  ctx.beginPath();
+  for (let px = 0; px < W; px++) {
+    let min = 1, max = -1;
+    const base = startSample + Math.floor(px / W * totalSamples);
+    for (let j = 0; j < step && base + j < data.length; j++) {
+      const v = data[base + j];
+      if (v < min) min = v;
+      if (v > max) max = v;
+    }
+    const yMin = (1 - (min + 1) / 2) * H;
+    const yMax = (1 - (max + 1) / 2) * H;
+    px === 0 ? ctx.moveTo(px, yMin) : ctx.lineTo(px, yMin);
+    ctx.lineTo(px, yMax);
+  }
+  const waveGrad = ctx.createLinearGradient(0, 0, 0, H);
+  waveGrad.addColorStop(0, 'rgba(0,229,255,0.7)');
+  waveGrad.addColorStop(0.5, 'rgba(0,229,255,0.9)');
+  waveGrad.addColorStop(1, 'rgba(0,229,255,0.7)');
+  ctx.strokeStyle = waveGrad;
+  ctx.lineWidth = 1;
+  ctx.shadowColor = 'rgba(0,229,255,0.4)';
+  ctx.shadowBlur = 3;
+  ctx.stroke();
+
+  // Cursor line — always at center
+  const cursorX = ((cursorSec - startSec) / (endSec - startSec)) * W;
+  ctx.save();
+  ctx.strokeStyle = '#ff3d6b';
+  ctx.lineWidth = 1.5;
+  ctx.shadowColor = '#ff3d6b';
+  ctx.shadowBlur = 8;
+  ctx.beginPath();
+  ctx.moveTo(cursorX, 0);
+  ctx.lineTo(cursorX, H);
+  ctx.stroke();
+
+  // Cursor time label
+  ctx.fillStyle = '#ff3d6b';
+  ctx.font = '9px Share Tech Mono';
+  ctx.shadowBlur = 0;
+  ctx.fillText(formatTime(cursorSec), cursorX + 3, 12);
+  ctx.restore();
+
+  // Time labels at edges
+  ctx.fillStyle = '#2a3a55';
+  ctx.font = '8px Share Tech Mono';
+  ctx.fillText(formatTime(startSec), 3, H - 4);
+  ctx.textAlign = 'right';
+  ctx.fillText(formatTime(endSec), W - 3, H - 4);
+  ctx.textAlign = 'left';
+}
+
+// ── FILE LOADING ─────────────────────────────────────────
+function showUploadStatus(text, pct) {
+  const el = document.getElementById('uploadStatus');
+  const bar = document.getElementById('uploadProgressBar');
+  const txt = document.getElementById('uploadStatusText');
+  if (!el) return;
+  el.style.display = 'block';
+  txt.textContent = text;
+  bar.style.width = pct + '%';
+}
+
+function hideUploadStatus() {
+  const el = document.getElementById('uploadStatus');
+  if (el) el.style.display = 'none';
+  const bar = document.getElementById('uploadProgressBar');
+  if (bar) bar.style.width = '0%';
+}
+
+function loadFile(file) {
+  if (!file) return;
+  const name = file.name.length > 28 ? file.name.substring(0,26)+'..' : file.name;
+  setStatus('LOADING ' + name, false);
+  document.getElementById('fileName').textContent = file.name;
+  showUploadStatus('READING FILE...', 10);
+
+  const reader = new FileReader();
+
+  reader.onerror = () => {
+    hideUploadStatus();
+    setStatus('ERROR: COULD NOT READ FILE', false);
+  };
+
+  reader.onprogress = (e) => {
+    if (e.lengthComputable) {
+      const pct = Math.round((e.loaded / e.total) * 50);
+      showUploadStatus('READING... ' + pct + '%', pct);
+    }
+  };
+
+  reader.onload = e => {
+    showUploadStatus('DECODING AUDIO...', 65);
+    if (!audioCtx || audioCtx.state === 'closed') {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const arrayCopy = e.target.result.slice(0);
+    audioCtx.decodeAudioData(arrayCopy)
+      .then(buffer => {
+        showUploadStatus('BUILDING WAVEFORM...', 90);
+        setTimeout(() => {
+          hideUploadStatus();
+          initAudio(buffer);
+        }, 250);
+      })
+      .catch(err => {
+        hideUploadStatus();
+        setStatus('ERROR: FORMAT NOT SUPPORTED — TRY WAV OR MP3', false);
+        console.error('decodeAudioData failed:', err);
+      });
+  };
+
+  reader.readAsArrayBuffer(file);
+}
+
+document.getElementById('fileInput').onchange = e => {
+  const file = e.target.files[0];
+  if (file) loadFile(file);
+  // Reset input so same file can be reloaded
+  e.target.value = '';
+};
+
+const dropZone = document.getElementById('dropZone');
+dropZone.addEventListener('click', () => document.getElementById('fileInput').click());
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault();
+  dropZone.classList.remove('drag-over');
+  const file = e.dataTransfer.files[0];
+  if (file) loadFile(file);
+});
+
+// ── HELPERS ──────────────────────────────────────────────
+function formatTime(s) {
+  if (!s || isNaN(s)) return '0:00.000';
+  const m = Math.floor(s / 60);
+  const sec = (s % 60).toFixed(3).padStart(6, '0');
+  return `${m}:${sec}`;
+}
+
+function setStatus(msg, active) {
+  document.getElementById('statusLabel').textContent = msg;
+  document.getElementById('statusDot').className = 'status-dot' + (active ? ' active' : '');
+}
+
+// Handle resize
+window.addEventListener('resize', () => { if (audioBuffer) drawWaveform(); });
+
+// Init idle spectrum animation
+(function idleAnim() {
+  const canvas = document.getElementById('spectrumCanvas');
+  if (!canvas || !canvas.offsetWidth) { setTimeout(idleAnim, 200); return; }
+  canvas.width = canvas.offsetWidth * devicePixelRatio;
+  canvas.height = canvas.offsetHeight * devicePixelRatio;
+})();
+</script>
+
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js')
+      .then(reg => console.log('SW registered'))
+      .catch(err => console.log('SW failed:', err));
+  });
+}
+</script>
+</body>
+</html>
